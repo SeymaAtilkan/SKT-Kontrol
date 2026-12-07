@@ -14,6 +14,7 @@ Tek şubeli bir market için, raflardaki ürünlerin son kullanma tarihi (SKT) g
 
 1. **Supabase projesi** açın. SQL Editor'de sırasıyla çalıştırın:
    - `supabase/migrations/0001_init.sql` (tablolar, tetikleyiciler, RPC fonksiyonları, RLS)
+   - `supabase/migrations/0002_hardening.sql` (güvenlik sıkılaştırmaları)
    - `supabase/seed.sql` (varsayılan Türk market kategorileri)
 2. **Kullanıcılar:** Supabase panelinde *Authentication > Users > Add user* ile hesap açın. Açılan **ilk hesap otomatik yönetici** olur, sonrakiler çalışan. Sonradan yönetici yapmak için:
    ```sql
