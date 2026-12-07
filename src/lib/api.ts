@@ -1,0 +1,166 @@
+"use client";
+
+import { authHeaders, getSupabase } from "./supabase/client";
+import { addDays, todayTR, type ISODate } from "./dates";
+import type {
+  BatchWithProduct,
+  Category,
+  ExpiryReadResult,
+  LabelReadResult,
+  ProductLookupResult,
+  ResolveAction,
+  StockBatch,
+  Summary,
+} from "./types";
+
+async function callApi<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = { "Content-Type": "application/json", ...(await authHeaders()) };
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers: { ...headers, ...(init?.headers ?? {}) } });
+  } catch {
+    throw new Error("İnternet bağlantısı yok. Bağlantıyı kontrol edip tekrar deneyin.");
+  }
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error || `İstek başarısız (${res.status}).`);
+  return data;
+}
+
+export function lookupProduct(barcode: string) {
+  return callApi<ProductLookupResult>(`/api/products/lookup?barcode=${encodeURIComponent(barcode)}`);
+}
+
+export function readExpiry(imageDataUrl: string) {
+  return callApi<ExpiryReadResult>("/api/vision/expiry", {
+    method: "POST",
+    body: JSON.stringify({ image: imageDataUrl }),
+  });
+}
+
+export function readLabel(imageDataUrl: string) {
+  return callApi<LabelReadResult>("/api/vision/label", {
+    method: "POST",
+    body: JSON.stringify({ image: imageDataUrl }),
+  });
+}
+
+function dbError(error: { message: string } | null): never | void {
+  if (error) throw new Error(error.message);
+}
+
+export async function listCategories(): Promise<Category[]> {
+  const { data, error } = await getSupabase()
+    .from("categories")
+    .select("id, name, pull_days_before, created_at")
+    .order("pull_days_before")
+    .order("name");
+  dbError(error);
+  return (data ?? []) as Category[];
+}
+
+export async function updateCategoryDays(id: string, days: number): Promise<void> {
+  const { error } = await getSupabase().from("categories").update({ pull_days_before: days }).eq("id", id);
+  dbError(error);
+}
+
+export async function createCategory(name: string, days: number): Promise<void> {
+  const { error } = await getSupabase().from("categories").insert({ name, pull_days_before: days });
+  dbError(error);
+}
+
+export interface RegisterScanInput {
+  barcode: string;
+  name: string | null;
+  categoryId: string | null;
+  imageUrl: string | null;
+  expiryDate: ISODate;
+  quantity: number;
+}
+
+export async function registerScan(input: RegisterScanInput): Promise<StockBatch> {
+  const { data, error } = await getSupabase().rpc("register_scan", {
+    p_barcode: input.barcode,
+    p_name: input.name,
+    p_category_id: input.categoryId,
+    p_image_url: input.imageUrl,
+    p_expiry_date: input.expiryDate,
+    p_quantity: input.quantity,
+  });
+  dbError(error);
+  return data as StockBatch;
+}
+
+export async function applyBatchAction(batchId: string, action: ResolveAction, note?: string): Promise<void> {
+  const { error } = await getSupabase().rpc("apply_batch_action", {
+    p_batch_id: batchId,
+    p_action: action,
+    p_note: note ?? null,
+  });
+  dbError(error);
+}
+
+const BATCH_SELECT =
+  "id, product_id, expiry_date, pull_date, quantity, status, created_by, created_at, product:products(id, barcode, name, image_url, category:categories(id, name, pull_days_before))";
+
+export interface TaskBuckets {
+  today: ISODate;
+  urgent: BatchWithProduct[];
+  expired: BatchWithProduct[];
+  upcoming: BatchWithProduct[];
+}
+
+export const UPCOMING_WINDOW_DAYS = 3;
+
+/**
+ * Görev listesi kovaları (Europe/Istanbul "bugün"üne göre):
+ *  - Acil:       pull_date <= bugün  ve  expiry_date >= bugün
+ *  - SKT geçmiş: expiry_date < bugün
+ *  - Yaklaşan:   bugün < pull_date <= bugün + 3
+ * Tarihler YYYY-MM-DD metni olarak karşılaştırılır (saat dilimi kayması yok).
+ */
+export async function fetchTaskBuckets(): Promise<TaskBuckets> {
+  const today = todayTR();
+  const horizon = addDays(today, UPCOMING_WINDOW_DAYS);
+  const { data, error } = await getSupabase()
+    .from("stock_batches")
+    .select(BATCH_SELECT)
+    .eq("status", "active")
+    .lte("pull_date", horizon)
+    .order("expiry_date", { ascending: true })
+    .limit(1000);
+  dbError(error);
+
+  const rows = (data ?? []) as unknown as BatchWithProduct[];
+  const buckets: TaskBuckets = { today, urgent: [], expired: [], upcoming: [] };
+  for (const b of rows) {
+    if (b.expiry_date < today) buckets.expired.push(b);
+    else if (b.pull_date <= today) buckets.urgent.push(b);
+    else buckets.upcoming.push(b);
+  }
+  buckets.upcoming.sort((a, b) => (a.pull_date < b.pull_date ? -1 : a.pull_date > b.pull_date ? 1 : 0));
+  return buckets;
+}
+
+export async function fetchSummary(start: ISODate, end: ISODate): Promise<Summary> {
+  const { data, error } = await getSupabase().rpc("get_summary", { p_start: start, p_end: end });
+  dbError(error);
+  return data as Summary;
+}
+
+export interface RecentAction {
+  id: string;
+  action_type: string;
+  quantity: number;
+  performed_at: string;
+  batch: { expiry_date: ISODate; product: { name: string; barcode: string } | null } | null;
+}
+
+export async function fetchRecentActions(limit = 20): Promise<RecentAction[]> {
+  const { data, error } = await getSupabase()
+    .from("action_logs")
+    .select("id, action_type, quantity, performed_at, batch:stock_batches(expiry_date, product:products(name, barcode))")
+    .order("performed_at", { ascending: false })
+    .limit(limit);
+  dbError(error);
+  return (data ?? []) as unknown as RecentAction[];
+}
