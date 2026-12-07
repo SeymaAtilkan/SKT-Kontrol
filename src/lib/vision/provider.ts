@@ -21,35 +21,62 @@ export async function runVisionJSON(prompt: string, image: VisionImage): Promise
   return parseJSONLoose(text);
 }
 
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Gemini çağrısı. Model yoğunluk (503) ya da kota (429) hatası verirse kısa
+ * bir beklemeyle bir kez daha dener, yine olmazsa yedek modellere geçer
+ * (GEMINI_FALLBACK_MODELS, virgülle ayrılmış).
+ */
 async function callGemini(prompt: string, image: VisionImage): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new HttpError(503, "Vision servisi yapılandırılmamış (GEMINI_API_KEY eksik).");
-  const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const primary = process.env.GEMINI_MODEL || "gemini-flash-latest";
+  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS ?? "gemini-flash-lite-latest")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const models = [primary, ...fallbacks.filter((m) => m !== primary)];
 
-  const res = await fetchWithTimeout(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [{ inline_data: { mime_type: image.mimeType, data: image.base64 } }, { text: prompt }],
-        },
-      ],
-      generationConfig: { responseMimeType: "application/json", temperature: 0 },
-    }),
+  const body = JSON.stringify({
+    contents: [
+      {
+        role: "user",
+        parts: [{ inline_data: { mime_type: image.mimeType, data: image.base64 } }, { text: prompt }],
+      },
+    ],
+    generationConfig: { responseMimeType: "application/json", temperature: 0 },
   });
-  if (!res.ok) {
-    console.error("Gemini hata", res.status, await safeText(res));
-    throw new HttpError(502, "Vision servisi yanıt vermedi. Tekrar deneyin.");
+
+  let lastStatus = 0;
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetchWithTimeout(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body,
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+        if (out) return out;
+        lastStatus = 502;
+        break; // boş yanıt: sonraki modeli dene
+      }
+      lastStatus = res.status;
+      console.error("Gemini hata", model, res.status, await safeText(res));
+      if (!RETRYABLE.has(res.status)) break; // 400/403/404: bu modelde tekrar deneme anlamsız
+      if (attempt === 0) await sleep(800);
+    }
   }
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
-  if (!out) throw new HttpError(502, "Vision servisi boş yanıt döndürdü.");
-  return out;
+  if (lastStatus === 429 || lastStatus === 503) {
+    throw new HttpError(503, "Yapay zekâ servisi şu an yoğun. Birkaç saniye sonra tekrar deneyin ya da takvimden seçin.");
+  }
+  throw new HttpError(502, "Vision servisi yanıt vermedi. Tekrar deneyin ya da takvimden seçin.");
 }
 
 async function callOpenAI(prompt: string, image: VisionImage): Promise<string> {

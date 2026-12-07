@@ -75,7 +75,7 @@ export function ScanFlow() {
     },
     [],
   );
-  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const [pickedDate, setPickedDate] = useState("");
 
   useEffect(() => {
     listCategories()
@@ -102,6 +102,7 @@ export function ScanFlow() {
     setQuantity(1);
     setLabelFailures(0);
     setManualName("");
+    setPickedDate("");
     setError(null);
     setStep("barcode");
   }, []);
@@ -234,20 +235,6 @@ export function ScanFlow() {
     }
   };
 
-  const openDatePicker = () => {
-    const input = dateInputRef.current;
-    if (!input) return;
-    if (typeof input.showPicker === "function") {
-      try {
-        input.showPicker();
-        return;
-      } catch {
-        /* iOS eski sürüm: odaklan */
-      }
-    }
-    input.focus();
-    input.click();
-  };
 
   const onPickDate = (value: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
@@ -406,23 +393,30 @@ export function ScanFlow() {
             {busy ? "Okunuyor..." : "Tarihi Oku"}
           </BigButton>
           </div>
-          <button
-            type="button"
-            onClick={openDatePicker}
-            className="flex h-14 items-center justify-center gap-2 rounded-2xl border-2 border-slate-400 bg-white text-lg font-bold text-slate-800 active:bg-slate-100"
-          >
+          {/* Yerel tarih seçici doğrudan dokunulan alanın üzerinde durur:
+              iOS Safari gizli bir input'u programla açmaya izin vermez. */}
+          <label className="relative flex h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-slate-400 bg-white text-lg font-bold text-slate-800 active:bg-slate-100">
             <Calendar className="h-6 w-6" aria-hidden />
-            Okunmuyorsa takvimden seç
-          </button>
-          <input
-            ref={dateInputRef}
-            type="date"
-            min={addDays(today, -365)}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden
-            onChange={(e) => onPickDate(e.target.value)}
-          />
+            {pickedDate ? `Seçilen: ${formatTR(pickedDate)}` : "Okunmuyorsa takvimden seç"}
+            <input
+              type="date"
+              value={pickedDate}
+              min={addDays(today, -365)}
+              aria-label="Son kullanma tarihini takvimden seç"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              onChange={(e) => setPickedDate(e.target.value)}
+            />
+          </label>
+          {pickedDate && (
+            <button
+              type="button"
+              onClick={() => onPickDate(pickedDate)}
+              className="flex h-16 items-center justify-center gap-2 rounded-2xl bg-green-700 text-xl font-extrabold text-white active:bg-green-800"
+            >
+              <Check className="h-7 w-7" aria-hidden />
+              Bu tarihi kullan
+            </button>
+          )}
         </div>
       )}
 
