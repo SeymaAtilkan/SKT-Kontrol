@@ -164,3 +164,38 @@ export async function fetchRecentActions(limit = 20): Promise<RecentAction[]> {
   dbError(error);
   return (data ?? []) as unknown as RecentAction[];
 }
+
+export interface ProductRow {
+  id: string;
+  barcode: string;
+  name: string;
+  image_url: string | null;
+  category_id: string;
+  active_batches: number;
+}
+
+/** Yönetici ürün listesi: ad veya barkoda göre arama (en yeni önce). */
+export async function searchProducts(query: string, limit = 50): Promise<ProductRow[]> {
+  let q = getSupabase()
+    .from("products")
+    .select("id, barcode, name, image_url, category_id, stock_batches(count)")
+    .eq("stock_batches.status", "active")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  const term = query.trim().replace(/[%,()]/g, " ");
+  if (term) {
+    q = /^\d+$/.test(term) ? q.like("barcode", `%${term}%`) : q.ilike("name", `%${term}%`);
+  }
+  const { data, error } = await q;
+  dbError(error);
+  return ((data ?? []) as unknown as Array<Omit<ProductRow, "active_batches"> & { stock_batches: Array<{ count: number }> }>).map(
+    ({ stock_batches, ...p }) => ({ ...p, active_batches: stock_batches?.[0]?.count ?? 0 }),
+  );
+}
+
+export async function updateProduct(id: string, patch: { name: string; category_id: string }): Promise<void> {
+  const name = patch.name.trim();
+  if (name.length < 2) throw new Error("Ürün adı en az 2 karakter olmalı.");
+  const { error } = await getSupabase().from("products").update({ name, category_id: patch.category_id }).eq("id", id);
+  dbError(error);
+}
