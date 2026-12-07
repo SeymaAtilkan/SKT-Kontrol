@@ -60,7 +60,9 @@ export async function fetchOpenFoodFacts(barcode: string): Promise<OffProduct | 
   if (name && brand && !name.toLocaleLowerCase("tr").includes(brand.toLocaleLowerCase("tr"))) {
     name = `${brand} ${name}`;
   }
-  if (name && p.quantity && !name.includes(p.quantity.trim())) {
+  // Gramaj adda zaten yazıyorsa ("0.5 L." ve "0.5L" gibi) tekrar ekleme
+  const squash = (v: string) => v.toLocaleLowerCase("tr").replace(/[\s.,]/g, "");
+  if (name && p.quantity && !squash(name).includes(squash(p.quantity))) {
     name = `${name} ${p.quantity.trim()}`;
   }
 
