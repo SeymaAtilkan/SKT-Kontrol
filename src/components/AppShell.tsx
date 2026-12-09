@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { ClipboardList, Loader2, LogOut, ScanLine, Settings } from "lucide-react";
 import { useAuth } from "./AuthProvider";
+import { PendingApproval } from "./PendingApproval";
 
 /** Oturum gerektiren sayfaların ortak çerçevesi: üst başlık + alt gezinme. */
 export function AppShell({ title, children, adminOnly = false }: { title: string; children: ReactNode; adminOnly?: boolean }) {
@@ -33,6 +34,10 @@ export function AppShell({ title, children, adminOnly = false }: { title: string
         <Loader2 className="h-10 w-10 animate-spin text-slate-500" aria-label="Yükleniyor" />
       </main>
     );
+  }
+
+  if (profile && !profile.approved) {
+    return <PendingApproval name={profile.full_name} onSignOut={() => void signOut()} />;
   }
 
   const isAdmin = profile?.role === "admin";

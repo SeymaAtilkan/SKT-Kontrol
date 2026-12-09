@@ -104,7 +104,7 @@ export function StaffManager() {
       )}
 
       <ul className="flex flex-col gap-2">
-        {items.map((m) => {
+        {items.filter((m) => m.approved).map((m) => {
           const isMe = m.id === myId;
           const busy = busyId === m.id;
           return (
@@ -115,6 +115,11 @@ export function StaffManager() {
                     {m.full_name || m.email.split("@")[0]} {isMe && <span className="text-sm font-semibold text-slate-500">(siz)</span>}
                   </p>
                   <p className="truncate text-sm text-slate-600">{m.email}</p>
+                  {m.reset_requested && (
+                    <p className="mt-1 inline-block rounded-lg bg-amber-200 px-2 py-0.5 text-sm font-extrabold text-amber-950">
+                      Şifre talebi var: &quot;Yeni şifre&quot;ye basın
+                    </p>
+                  )}
                   <p className="text-sm text-slate-600">
                     {m.last_sign_in_at ? `Son giriş: ${formatTR(toTRDate(m.last_sign_in_at))}` : "Henüz giriş yapmadı"}
                   </p>

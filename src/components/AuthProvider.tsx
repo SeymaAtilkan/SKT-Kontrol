@@ -11,6 +11,7 @@ interface AuthState {
   profile: Profile | null;
   configError: string | null;
   signOut: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -37,12 +38,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setProfile(null);
         return;
       }
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("profiles")
-        .select("id, full_name, role")
+        .select("id, full_name, role, approved, email")
         .eq("id", s.user.id)
         .maybeSingle();
-      if (!cancelled) setProfile((data as Profile | null) ?? { id: s.user.id, full_name: null, role: "staff" });
+      if (cancelled) return;
+      // Ağ hatasında mevcut profili koru; profil satırı yoksa onay bekliyor sayılır.
+      // (Asıl erişim kontrolü veritabanındaki RLS kurallarıdır.)
+      if (error) {
+        setProfile((prev) => prev ?? { id: s.user.id, full_name: null, role: "staff", approved: true, email: s.user.email ?? null });
+        return;
+      }
+      setProfile(
+        (data as Profile | null) ?? { id: s.user.id, full_name: null, role: "staff", approved: false, email: s.user.email ?? null },
+      );
     };
 
     supabase.auth.getSession().then(async ({ data }) => {
@@ -71,6 +81,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       configError,
       signOut: async () => {
         await getSupabase().auth.signOut();
+      },
+      refreshProfile: async () => {
+        if (!session) return;
+        const { data } = await getSupabase()
+          .from("profiles")
+          .select("id, full_name, role, approved, email")
+          .eq("id", session.user.id)
+          .maybeSingle();
+        if (data) setProfile(data as Profile);
       },
     }),
     [loading, session, profile, configError],

@@ -15,8 +15,13 @@ export async function GET(request: Request) {
     const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
     if (error) throw new HttpError(500, "Kullanıcılar okunamadı.");
     const ids = data.users.map((u) => u.id);
-    const { data: profiles } = await admin.from("profiles").select("id, full_name, role").in("id", ids);
+    const { data: profiles } = await admin.from("profiles").select("id, full_name, role, approved").in("id", ids);
     const byId = new Map((profiles ?? []).map((p) => [p.id as string, p]));
+    const { data: openReqs } = await admin
+      .from("password_reset_requests")
+      .select("user_id")
+      .is("resolved_at", null);
+    const requested = new Set((openReqs ?? []).map((r) => r.user_id as string));
 
     const list: StaffMember[] = data.users
       .map((u) => {
@@ -28,6 +33,8 @@ export async function GET(request: Request) {
           full_name: (p?.full_name as string | null) ?? null,
           role: (p?.role as UserRole) ?? "staff",
           disabled: Boolean(bannedUntil && new Date(bannedUntil) > new Date()),
+          approved: Boolean(p?.approved),
+          reset_requested: requested.has(u.id),
           last_sign_in_at: u.last_sign_in_at ?? null,
           created_at: u.created_at,
         };
@@ -66,9 +73,10 @@ export async function POST(request: Request) {
       );
     }
     // Profil satırı veritabanı tetikleyicisiyle "staff" olarak oluşur; rol/ad güncellenir
+    // Yöneticinin açtığı hesap doğrudan onaylıdır
     const { error: pErr } = await admin
       .from("profiles")
-      .upsert({ id: data.user.id, role, full_name: fullName || email.split("@")[0] });
+      .upsert({ id: data.user.id, role, full_name: fullName || email.split("@")[0], email, approved: true });
     if (pErr) throw new HttpError(500, "Hesap açıldı ama rol kaydedilemedi.");
     return Response.json({ id: data.user.id }, { status: 201 });
   } catch (err) {
@@ -100,6 +108,11 @@ export async function PATCH(request: Request) {
       if (body.password.length < 8) throw new HttpError(400, "Şifre en az 8 karakter olmalı.");
       const { error } = await admin.auth.admin.updateUserById(id, { password: body.password });
       if (error) throw new HttpError(500, "Şifre değiştirilemedi.");
+      await admin
+        .from("password_reset_requests")
+        .update({ resolved_at: new Date().toISOString(), resolved_by: user.id })
+        .eq("user_id", id)
+        .is("resolved_at", null);
     }
 
     const profilePatch: Record<string, unknown> = {};
@@ -113,6 +126,26 @@ export async function PATCH(request: Request) {
       const { error } = await admin.from("profiles").update(profilePatch).eq("id", id);
       if (error) throw new HttpError(500, "Profil güncellenemedi.");
     }
+    return Response.json({ ok: true });
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
+
+/** DELETE /api/admin/users — { id } : onay bekleyen bir kaydı reddet (hesabı sil) */
+export async function DELETE(request: Request) {
+  try {
+    const { admin, user } = await requireAdmin(request);
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id) throw new HttpError(400, "Kullanıcı belirtilmedi.");
+    if (id === user.id) throw new HttpError(400, "Kendi hesabınızı silemezsiniz.");
+    const { data: prof } = await admin.from("profiles").select("approved").eq("id", id).maybeSingle();
+    if (prof?.approved) {
+      throw new HttpError(400, "Onaylı hesaplar silinmez; bunun yerine hesabı kapatın (kayıtlarda adı kalır).");
+    }
+    const { error } = await admin.auth.admin.deleteUser(id);
+    if (error) throw new HttpError(500, "Hesap silinemedi.");
     return Response.json({ ok: true });
   } catch (err) {
     return errorResponse(err);

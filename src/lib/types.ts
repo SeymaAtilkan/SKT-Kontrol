@@ -42,6 +42,8 @@ export interface Profile {
   id: string;
   full_name: string | null;
   role: UserRole;
+  approved: boolean;
+  email: string | null;
 }
 
 export interface Summary {
@@ -101,6 +103,8 @@ export interface StaffMember {
   full_name: string | null;
   role: UserRole;
   disabled: boolean;
+  approved: boolean;
+  reset_requested: boolean;
   last_sign_in_at: string | null;
   created_at: string;
 }

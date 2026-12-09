@@ -217,3 +217,61 @@ export function updateStaff(input: {
 }) {
   return callApi<{ ok: true }>("/api/admin/users", { method: "PATCH", body: JSON.stringify(input) });
 }
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  const { error } = await getSupabase().rpc("request_password_reset", { p_email: email.trim() });
+  dbError(error);
+}
+
+export interface PendingUser {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  created_at: string;
+}
+
+/** Yönetici onayı bekleyen hesaplar (RLS: yalnızca yönetici okuyabilir). */
+export async function listPendingUsers(): Promise<PendingUser[]> {
+  const { data, error } = await getSupabase()
+    .from("profiles")
+    .select("id, full_name, email, created_at")
+    .eq("approved", false)
+    .order("created_at", { ascending: true });
+  dbError(error);
+  return (data ?? []) as PendingUser[];
+}
+
+export async function approveUser(id: string): Promise<void> {
+  const { error } = await getSupabase().from("profiles").update({ approved: true }).eq("id", id);
+  dbError(error);
+}
+
+export function deleteStaff(id: string) {
+  return callApi<{ ok: true }>("/api/admin/users", { method: "DELETE", body: JSON.stringify({ id }) });
+}
+
+export interface OpenResetRequest {
+  user_id: string;
+  created_at: string;
+  full_name: string | null;
+  email: string | null;
+}
+
+/** Açık "şifremi unuttum" talepleri (yönetici). */
+export async function listResetRequests(): Promise<OpenResetRequest[]> {
+  const sb = getSupabase();
+  const { data, error } = await sb
+    .from("password_reset_requests")
+    .select("user_id, created_at")
+    .is("resolved_at", null)
+    .order("created_at");
+  dbError(error);
+  const rows = (data ?? []) as Array<{ user_id: string; created_at: string }>;
+  if (!rows.length) return [];
+  const { data: profiles } = await sb
+    .from("profiles")
+    .select("id, full_name, email")
+    .in("id", rows.map((r) => r.user_id));
+  const byId = new Map((profiles ?? []).map((p) => [p.id as string, p as { full_name: string | null; email: string | null }]));
+  return rows.map((r) => ({ ...r, full_name: byId.get(r.user_id)?.full_name ?? null, email: byId.get(r.user_id)?.email ?? null }));
+}
