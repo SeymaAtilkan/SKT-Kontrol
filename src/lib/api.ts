@@ -199,3 +199,21 @@ export async function updateProduct(id: string, patch: { name: string; category_
   const { error } = await getSupabase().from("products").update({ name, category_id: patch.category_id }).eq("id", id);
   dbError(error);
 }
+
+export function listStaff() {
+  return callApi<import("./types").StaffMember[]>("/api/admin/users");
+}
+
+export function createStaff(input: { email: string; password: string; full_name: string; role: "admin" | "staff" }) {
+  return callApi<{ id: string }>("/api/admin/users", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateStaff(input: {
+  id: string;
+  role?: "admin" | "staff";
+  disabled?: boolean;
+  password?: string;
+  full_name?: string;
+}) {
+  return callApi<{ ok: true }>("/api/admin/users", { method: "PATCH", body: JSON.stringify(input) });
+}

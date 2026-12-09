@@ -93,3 +93,14 @@ export interface LabelReadResult {
 export interface ApiError {
   error: string;
 }
+
+/** Yönetim > Çalışanlar listesi */
+export interface StaffMember {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: UserRole;
+  disabled: boolean;
+  last_sign_in_at: string | null;
+  created_at: string;
+}

@@ -171,6 +171,18 @@ export function ScanFlow() {
     if (ok) resetForNext();
   };
 
+  // Raf sayımında aynı ürünün farklı SKT'li partileri için barkodu tekrar okutmadan tarihe geç
+  const sameProductAnotherDate = () => {
+    if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
+    if (!product) return;
+    setProduct({ ...product, source: "local", isNew: false });
+    setExpiry(null);
+    setQuantity(1);
+    setPickedDate("");
+    setError(null);
+    setStep("expiry");
+  };
+
   const finish = () => {
     if (nextTimerRef.current) clearTimeout(nextTimerRef.current);
     stopCamera();
@@ -259,7 +271,7 @@ export function ScanFlow() {
       feedbackSaved();
       setSavedCount((n) => n + 1);
       setStep("done");
-      nextTimerRef.current = setTimeout(() => resetForNext(), 1200);
+      nextTimerRef.current = setTimeout(() => resetForNext(), 3000);
     } catch (e) {
       feedbackError();
       setError((e as Error).message);
@@ -517,6 +529,16 @@ export function ScanFlow() {
           <p className="text-3xl font-extrabold">Kaydedildi</p>
           <p className="text-lg">Sıradaki ürüne geçiliyor...</p>
         </div>
+      )}
+      {step === "done" && product && (
+        <button
+          type="button"
+          onClick={sameProductAnotherDate}
+          className="flex h-20 items-center justify-center gap-3 rounded-3xl border-4 border-blue-700 bg-white text-xl font-extrabold text-blue-800 active:bg-blue-50"
+        >
+          <CalendarSearch className="h-8 w-8" aria-hidden />
+          Aynı ürün, başka SKT
+        </button>
       )}
 
       {step !== "idle" && (

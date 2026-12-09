@@ -22,7 +22,7 @@ Tek şubeli bir market için, raflardaki ürünlerin son kullanma tarihi (SKT) g
    update public.profiles set role = 'admin' where id = (select id from auth.users where email = 'ornek@market.com');
    ```
    Açık kaydı kapatmanız önerilir: *Authentication > Sign In / Providers > Allow new users to sign up* kapalı.
-3. **Ortam değişkenleri:** `.env.example` dosyasını `.env.local` olarak kopyalayıp doldurun.
+3. **Ortam değişkenleri:** (Çalışanlar ekranı için sunucuda `SUPABASE_SERVICE_ROLE_KEY` da gerekir; bu anahtar gizlidir, `NEXT_PUBLIC_` önekiyle tanımlamayın.) `.env.example` dosyasını `.env.local` olarak kopyalayıp doldurun.
 4. Çalıştırın:
    ```bash
    npm install
@@ -39,7 +39,7 @@ Tek şubeli bir market için, raflardaki ürünlerin son kullanma tarihi (SKT) g
 | --- | --- |
 | `/` | Bugün Toplanacaklar: 🔴 Acil, ⚫ SKT Geçmiş, 🟡 Yaklaşanlar (3 gün). Kartta tek dokunuşla Raftan Çekildi / İndirime Alındı / Fire-İade |
 | `/tara` | Ürün Tara: barkod → (yeni ürünse bir kez etiket okuma) → SKT okuma → Onayla |
-| `/yonetim` | Yönetici: günlük/haftalık özet (zamanında toplama %, fire oranı) ve kategori gün kuralları |
+| `/yonetim` | Yönetici: günlük/haftalık özet, çalışan hesapları (aç/kapat, rol, yeni şifre), ürün adı/kategori düzeltme ve kategori gün kuralları |
 | `/login` | E-posta + şifre girişi |
 
 ## Mimari notlar
